@@ -12,10 +12,10 @@ using namespace std;
 
 typedef vector<pair<string, long long>> Rows;
 
-int  g_hours = 24;
-int  g_verbose = 1;
+int g_hours = 24;
+int g_runs = 1;
+int g_verbose = 1;
 string g_out;
-
 
 long long g_total = 0;
 int g_channelsOk = 0, g_channelsSkipped = 0;
@@ -24,7 +24,15 @@ map<string, long long> g_providers;
 map<string, long long> g_buckets;
 map<string, long long> g_ids;
 
-
+void ResetStats() {
+    g_total = 0;
+    g_channelsOk = 0;
+    g_channelsSkipped = 0;
+    g_levels.clear();
+    g_providers.clear();
+    g_buckets.clear();
+    g_ids.clear();
+}
 
 string ToUtf8(const wchar_t* w) {
     int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
@@ -34,7 +42,6 @@ string ToUtf8(const wchar_t* w) {
     return s;
 }
 
-
 void PrintError(const char* func, DWORD code, const char* operation) {
     char msg[256] = "";
     FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -42,14 +49,12 @@ void PrintError(const char* func, DWORD code, const char* operation) {
     fprintf(stderr, "ERROR func=%s code=%lu msg=\"%s\" operation=\"%s\"\n", func, code, msg, operation);
 }
 
-
 void LogTime(const char* text) {
     if (!g_verbose) return;
     SYSTEMTIME t;
     GetLocalTime(&t);
     printf("[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, text);
 }
-
 
 SYSTEMTIME ToLocal(ULONGLONG ft64) {
     FILETIME ft;
@@ -72,8 +77,6 @@ const char* LevelName(int level) {
     return "LogAlways";
 }
 
-
-
 void ProcessEvent(EVT_HANDLE ctx, EVT_HANDLE ev, vector<BYTE>& buf) {
     DWORD used = 0, count = 0;
     BOOL ok = EvtRender(ctx, ev, EvtRenderEventValues, (DWORD)buf.size(), buf.data(), &used, &count);
@@ -95,7 +98,6 @@ void ProcessEvent(EVT_HANDLE ctx, EVT_HANDLE ev, vector<BYTE>& buf) {
     string provider = (v[EvtSystemProviderName].Type == EvtVarTypeString)
         ? ToUtf8(v[EvtSystemProviderName].StringVal) : "(unknown)";
 
-
     SYSTEMTIME t = ToLocal(v[EvtSystemTimeCreated].FileTimeVal);
     char bucket[32];
     if (g_hours > 48) sprintf_s(bucket, "%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay);
@@ -107,7 +109,6 @@ void ProcessEvent(EVT_HANDLE ctx, EVT_HANDLE ev, vector<BYTE>& buf) {
     g_buckets[bucket]++;
     g_ids[provider + " ID=" + to_string(id)]++;
 }
-
 
 bool ReadChannel(const wchar_t* channel, EVT_HANDLE ctx, vector<BYTE>& buf) {
     wstring query = L"*[System[TimeCreated[timediff(@SystemTime) <= "
@@ -131,7 +132,6 @@ bool ReadChannel(const wchar_t* channel, EVT_HANDLE ctx, vector<BYTE>& buf) {
     EvtClose(hQuery);
     return true;
 }
-
 
 bool CollectAll() {
     EVT_HANDLE ctx = EvtCreateRenderContext(0, NULL, EvtRenderContextSystem);
@@ -162,14 +162,11 @@ bool CollectAll() {
     return true;
 }
 
-
-
 long long Sum(const map<string, long long>& m) {
     long long s = 0;
     for (auto& p : m) s += p.second;
     return s;
 }
-
 
 bool CheckSums() {
     long long byLevel = 0;
@@ -183,7 +180,6 @@ Rows LevelRows() {
     for (auto& p : g_levels) r.push_back(make_pair(string(LevelName(p.first)), p.second));
     return r;
 }
-
 
 Rows Top(const map<string, long long>& m, size_t n) {
     Rows r(m.begin(), m.end());
@@ -199,7 +195,6 @@ void PrintRows(const char* title, const Rows& rows) {
     for (auto& r : rows) printf("  %-60s %lld\n", r.first.c_str(), r.second);
 }
 
-
 void SaveCsv(const string& file, const char* header, const Rows& rows) {
     FILE* f = NULL;
     if (fopen_s(&f, (g_out + "\\" + file).c_str(), "w") != 0 || !f) {
@@ -214,7 +209,6 @@ void SaveCsv(const string& file, const char* header, const Rows& rows) {
     }
     fclose(f);
 }
-
 
 int NextRunNumber() {
     if (g_out.empty()) return 1;
@@ -244,34 +238,10 @@ void SaveAll(int run, double ms, bool checkOk) {
     SaveCsv("top_ids" + tail, "id,count", Top(g_ids, 10));
 }
 
+int DoRun(int index) {
+    ResetStats();
 
-void Usage() {
-    fprintf(stderr,
-        "»спользование: EventStats.exe [--hours N] [--verbose 0|1] [--out папка]\n"
-        "  --hours N      интервал анализа в часах (по умолчанию 24)\n"
-        "  --verbose 0|1  1 = подробный вывод, 0 = только номер запуска (по умолчанию 1)\n"
-        "  --out папка    куда записывать CSV (по умолчанию не записывать)\n");
-}
-
-int main(int argc, char** argv) {
-    SetConsoleOutputCP(CP_UTF8);
-
-    for (int i = 1; i < argc; i += 2) {
-        string key = argv[i];
-        if (i + 1 >= argc) { Usage(); return 1; }
-        int value = atoi(argv[i + 1]);
-        if (key == "--hours" && value > 0) g_hours = value;
-        else if (key == "--verbose" && (value == 0 || value == 1)) g_verbose = value;
-        else if (key == "--out") g_out = argv[i + 1];
-        else { Usage(); return 1; }
-    }
-
-    if (!g_out.empty() && !CreateDirectoryA(g_out.c_str(), NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
-        PrintError("CreateDirectoryA", GetLastError(), "создание папки вывода");
-        return 1;
-    }
-
-    int run = NextRunNumber();
+    int run = g_out.empty() ? index : NextRunNumber();
     printf("Run %d\n", run);
     LogTime("START");
 
@@ -303,4 +273,41 @@ int main(int argc, char** argv) {
 
     LogTime("END");
     return checkOk ? 0 : 2;
+}
+
+void Usage() {
+    fprintf(stderr,
+        "»спользование: EventStats.exe [--hours N] [--runs N] [--verbose 0|1] [--out папка]\n"
+        "  --hours N      интервал анализа в часах (по умолчанию 24)\n"
+        "  --runs N       сколько раз повторить сбор подр€д (по умолчанию 1)\n"
+        "  --verbose 0|1  1 = подробный вывод, 0 = только номер запуска (по умолчанию 1)\n"
+        "  --out папка    куда записывать CSV (по умолчанию не записывать)\n");
+}
+
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(CP_UTF8);
+
+    for (int i = 1; i < argc; i += 2) {
+        string key = argv[i];
+        if (i + 1 >= argc) { Usage(); return 1; }
+        int value = atoi(argv[i + 1]);
+        if (key == "--hours" && value > 0) g_hours = value;
+        else if (key == "--runs" && value > 0) g_runs = value;
+        else if (key == "--verbose" && (value == 0 || value == 1)) g_verbose = value;
+        else if (key == "--out") g_out = argv[i + 1];
+        else { Usage(); return 1; }
+    }
+
+    if (!g_out.empty() && !CreateDirectoryA(g_out.c_str(), NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
+        PrintError("CreateDirectoryA", GetLastError(), "создание папки вывода");
+        return 1;
+    }
+
+    int result = 0;
+    for (int i = 1; i <= g_runs; i++) {
+        int code = DoRun(i);
+        if (code == 1) return 1;
+        if (code != 0) result = code;
+    }
+    return result;
 }
