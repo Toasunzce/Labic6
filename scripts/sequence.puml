@@ -1,0 +1,38 @@
+@startuml
+title Последовательность работы EventStats (один запуск)
+skinparam shadowing false
+
+participant "Main" as Main
+participant "EventReader" as Reader
+participant "Stats" as Stats
+database "Журнал событий\nWindows" as EvtLog
+
+activate Main
+Main -> Main : разобрать параметры (журнал, интервал)
+
+Main -> Reader : прочитать события за интервал
+activate Reader
+Reader -> EvtLog : EvtQuery (фильтр по времени)
+EvtLog --> Reader : дескриптор результата
+
+loop пока EvtNext возвращает события
+  Reader -> EvtLog : EvtNext (пачка событий)
+  EvtLog --> Reader : дескрипторы событий
+  loop для каждого события
+    Reader -> EvtLog : EvtRender (время, уровень, источник, ID)
+    EvtLog --> Reader : поля события
+    Reader -> Stats : добавить событие
+    Reader -> EvtLog : EvtClose (событие)
+  end
+end
+
+Reader -> EvtLog : EvtClose (результат запроса)
+Reader --> Main : всего обработано N событий
+deactivate Reader
+
+Main -> Stats : проверить суммы
+Stats --> Main : результат проверки
+
+Main -> Main : вывести таблицы в консоль и записать results.csv
+deactivate Main
+@enduml

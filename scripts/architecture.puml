@@ -1,0 +1,25 @@
+@startuml
+title Архитектура EventStats (вариант 20)
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+actor "Пользователь" as User
+
+database "Журнал событий\nWindows" as EvtLog
+
+package "EventStats.exe" {
+  component "Main\nпараметры, порядок работы,\nвывод результата" as Main
+  component "EventReader\nEvtQuery, EvtNext,\nEvtRender, EvtClose" as Reader
+  component "Stats\nсчетчики и проверка сумм" as Stats
+}
+
+file "results.csv" as Csv
+
+User --> Main : журнал, интервал
+Main --> Reader : 1. прочитать
+Reader --> EvtLog : запрос за интервал
+Reader --> Stats : 2. каждое событие
+Main --> Stats : 3. проверить суммы
+Main --> User : таблицы в консоль
+Main --> Csv : для графиков
+@enduml
