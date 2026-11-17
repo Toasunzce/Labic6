@@ -1,3 +1,5 @@
 vspart/app/.vs
 vspart/app/app/*app.**
 vspart/app/app.sln
+vspart/app/app/x64
+vspart/app/x64

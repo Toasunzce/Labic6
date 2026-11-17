@@ -45,7 +45,9 @@ string ToUtf8(const wchar_t* w) {
 void PrintError(const char* func, DWORD code, const char* operation) {
     char msg[256] = "";
     FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-        NULL, code, 0, msg, sizeof(msg), NULL);
+        NULL, code, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), msg, sizeof(msg), NULL);
+    for (int i = (int)strlen(msg) - 1; i >= 0 && (msg[i] == '\r' || msg[i] == '\n' || msg[i] == ' '); i--)
+        msg[i] = '\0';
     fprintf(stderr, "ERROR func=%s code=%lu msg=\"%s\" operation=\"%s\"\n", func, code, msg, operation);
 }
 
@@ -85,7 +87,7 @@ void ProcessEvent(EVT_HANDLE ctx, EVT_HANDLE ev, vector<BYTE>& buf) {
         ok = EvtRender(ctx, ev, EvtRenderEventValues, (DWORD)buf.size(), buf.data(), &used, &count);
     }
     if (!ok) {
-        PrintError("EvtRender", GetLastError(), "чтение полей события");
+        PrintError("EvtRender", GetLastError(), "reading event fields");
         return;
     }
 
@@ -127,7 +129,7 @@ bool ReadChannel(const wchar_t* channel, EVT_HANDLE ctx, vector<BYTE>& buf) {
     }
     DWORD err = GetLastError();
     if (err != ERROR_NO_MORE_ITEMS)
-        PrintError("EvtNext", err, "чтение журнала");
+        PrintError("EvtNext", err, "reading channel");
 
     EvtClose(hQuery);
     return true;
@@ -136,12 +138,12 @@ bool ReadChannel(const wchar_t* channel, EVT_HANDLE ctx, vector<BYTE>& buf) {
 bool CollectAll() {
     EVT_HANDLE ctx = EvtCreateRenderContext(0, NULL, EvtRenderContextSystem);
     if (!ctx) {
-        PrintError("EvtCreateRenderContext", GetLastError(), "создание контекста");
+        PrintError("EvtCreateRenderContext", GetLastError(), "creating render context");
         return false;
     }
     EVT_HANDLE hEnum = EvtOpenChannelEnum(NULL, 0);
     if (!hEnum) {
-        PrintError("EvtOpenChannelEnum", GetLastError(), "список журналов");
+        PrintError("EvtOpenChannelEnum", GetLastError(), "listing channels");
         EvtClose(ctx);
         return false;
     }
@@ -155,7 +157,7 @@ bool CollectAll() {
     }
     DWORD err = GetLastError();
     if (err != ERROR_NO_MORE_ITEMS)
-        PrintError("EvtNextChannelPath", err, "список журналов");
+        PrintError("EvtNextChannelPath", err, "listing channels");
 
     EvtClose(hEnum);
     EvtClose(ctx);
@@ -198,7 +200,7 @@ void PrintRows(const char* title, const Rows& rows) {
 void SaveCsv(const string& file, const char* header, const Rows& rows) {
     FILE* f = NULL;
     if (fopen_s(&f, (g_out + "\\" + file).c_str(), "w") != 0 || !f) {
-        fprintf(stderr, "ERROR: не удалось открыть %s\n", file.c_str());
+        fprintf(stderr, "ERROR: cannot open %s\n", file.c_str());
         return;
     }
     fprintf(f, "%s\n", header);
@@ -256,17 +258,17 @@ int DoRun(int index) {
     bool checkOk = CheckSums();
 
     if (g_verbose) {
-        printf("\n=== Все журналы, интервал %d ч ===\n", g_hours);
-        printf("Журналов прочитано: %d, пропущено: %d\n", g_channelsOk, g_channelsSkipped);
-        printf("Обработано событий: %lld\n", g_total);
-        printf("Проверка сумм: %s\n", checkOk ? "OK" : "FAIL");
-        printf("Время выполнения: %.3f мс\n", ms);
+        printf("\n=== All channels, interval %d h ===\n", g_hours);
+        printf("Channels read: %d, skipped: %d\n", g_channelsOk, g_channelsSkipped);
+        printf("Events processed: %lld\n", g_total);
+        printf("Sum check: %s\n", checkOk ? "OK" : "FAIL");
+        printf("Elapsed time: %.3f ms\n", ms);
 
-        PrintRows("События по уровням", LevelRows());
-        PrintRows("События по источникам (топ 10)", Top(g_providers, 10));
-        PrintRows(g_hours > 48 ? "Распределение по дням" : "Распределение по часам",
+        PrintRows("Events by level", LevelRows());
+        PrintRows("Events by provider (top 10)", Top(g_providers, 10));
+        PrintRows(g_hours > 48 ? "Events by day" : "Events by hour",
             Rows(g_buckets.begin(), g_buckets.end()));
-        PrintRows("Частые идентификаторы событий (топ 10)", Top(g_ids, 10));
+        PrintRows("Most frequent event IDs (top 10)", Top(g_ids, 10));
     }
 
     if (!g_out.empty()) SaveAll(run, ms, checkOk);
@@ -277,11 +279,11 @@ int DoRun(int index) {
 
 void Usage() {
     fprintf(stderr,
-        "Использование: EventStats.exe [--hours N] [--runs N] [--verbose 0|1] [--out папка]\n"
-        "  --hours N      интервал анализа в часах (по умолчанию 24)\n"
-        "  --runs N       сколько раз повторить сбор подряд (по умолчанию 1)\n"
-        "  --verbose 0|1  1 = подробный вывод, 0 = только номер запуска (по умолчанию 1)\n"
-        "  --out папка    куда записывать CSV (по умолчанию не записывать)\n");
+        "Usage: EventStats.exe [--hours N] [--runs N] [--verbose 0|1] [--out folder]\n"
+        "  --hours N      analysis interval in hours (default 24)\n"
+        "  --runs N       repeat the collection N times in a row (default 1)\n"
+        "  --verbose 0|1  1 = full output, 0 = only the run number (default 1)\n"
+        "  --out folder   folder for CSV files (default: no CSV)\n");
 }
 
 int main(int argc, char** argv) {
@@ -299,7 +301,7 @@ int main(int argc, char** argv) {
     }
 
     if (!g_out.empty() && !CreateDirectoryA(g_out.c_str(), NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
-        PrintError("CreateDirectoryA", GetLastError(), "создание папки вывода");
+        PrintError("CreateDirectoryA", GetLastError(), "creating output folder");
         return 1;
     }
 
