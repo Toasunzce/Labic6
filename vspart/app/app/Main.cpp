@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
     if (!g_out.empty() && !CreateDirectoryA(g_out.c_str(), NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
         PrintError("CreateDirectoryA", GetLastError(), "creating output folder");
         return 1;
-    }
+    }   
 
     int result = 0;
     for (int i = 1; i <= g_runs; i++) {
